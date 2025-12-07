@@ -139,7 +139,7 @@
   padding-bottom: 20px;
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  
   &-narrow {
     justify-content: center;
   }
@@ -152,6 +152,7 @@
 .sidebar-title-container {
   display: inline-flex;
   flex-direction: column;
+  margin-left: 12px;
 }
 
 .sidebar-title {
@@ -162,7 +163,7 @@
 
 .sidebar-sub-title {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 400px;
   animation: slide-in ease 0.3s;
 }
 

@@ -100,10 +100,8 @@ if (mode !== "export") {
         source: "/api/proxy/alibaba/:path*",
         destination: "https://dashscope.aliyuncs.com/api/:path*",
       },
-      {
-        source: "/api/deepmicropath/:path*",
-        destination: "http://172.20.1.38:8000/api/v1/:path*",
-      },
+      // DeepMicroPath proxy now handled by /api/deepmicropath/[...path]/route.ts
+      // which reads DEEPMICROPATH_URL from environment variables
     ];
 
     return {

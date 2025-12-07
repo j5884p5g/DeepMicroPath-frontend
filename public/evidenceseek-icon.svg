@@ -1,75 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="emerald" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#34d399"/>
-      <stop offset="100%" stop-color="#059669"/>
-    </linearGradient>
-    
-    <linearGradient id="tealBlue" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#06b6d4"/>
-      <stop offset="100%" stop-color="#0891b2"/>
-    </linearGradient>
-    
-    <filter id="shadow">
-      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000" flood-opacity="0.25"/>
-    </filter>
-  </defs>
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background circle -->
+  <rect width="64" height="64" rx="12" fill="url(#bgGradient)"/>
   
-  <!-- 深色圆角背景 -->
-  <rect width="512" height="512" rx="90" fill="#0a1628"/>
-  
-  <!-- 六边形框架 - 完全对称 -->
-  <polygon points="256,55 426,153 426,349 256,447 86,349 86,153" 
-           fill="none" 
-           stroke="url(#tealBlue)" 
-           stroke-width="3" 
-           opacity="0.35"/>
-  
-  <!-- 中心圆环 - 完全居中 -->
-  <circle cx="256" cy="256" r="140" fill="none" stroke="url(#emerald)" stroke-width="5"/>
-  <circle cx="256" cy="256" r="125" fill="none" stroke="#34d399" stroke-width="2" opacity="0.4"/>
-  
-  <!-- 病原体图形 - 完全对称的六角星布局 -->
-  <g transform="translate(256, 256)" filter="url(#shadow)">
-    <!-- 中心核心 - 三层圆 -->
-    <circle r="48" fill="url(#emerald)"/>
-    <circle r="32" fill="#0a1628" opacity="0.35"/>
-    <circle r="20" fill="url(#tealBlue)"/>
+  <!-- DNA Helix Icon (centered and larger) -->
+  <g id="dna-helix" transform="translate(16, 8)">
+    <!-- Left strand -->
+    <path d="M4 4 Q 10 16, 4 28 Q -2 40, 4 52" stroke="#FFFFFF" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+    <!-- Right strand -->
+    <path d="M28 4 Q 22 16, 28 28 Q 34 40, 28 52" stroke="#FFFFFF" stroke-width="3.5" fill="none" stroke-linecap="round"/>
     
-    <!-- 六个突触 - 精确60度间隔 -->
-    <g stroke="url(#emerald)" stroke-width="9" stroke-linecap="round">
-      <!-- 0° (上) -->
-      <line x1="0" y1="-52" x2="0" y2="-90"/>
-      <!-- 60° (右上) -->
-      <line x1="45" y1="-26" x2="78" y2="-45"/>
-      <!-- 120° (右下) -->
-      <line x1="45" y1="26" x2="78" y2="45"/>
-      <!-- 180° (下) -->
-      <line x1="0" y1="52" x2="0" y2="90"/>
-      <!-- 240° (左下) -->
-      <line x1="-45" y1="26" x2="-78" y2="45"/>
-      <!-- 300° (左上) -->
-      <line x1="-45" y1="-26" x2="-78" y2="-45"/>
-    </g>
+    <!-- Connecting bars (base pairs) -->
+    <line x1="6" y1="10" x2="26" y2="10" stroke="#00BCD4" stroke-width="2.5" opacity="0.9"/>
+    <line x1="8" y1="18" x2="24" y2="18" stroke="#FFFFFF" stroke-width="2.5" opacity="0.7"/>
+    <line x1="4" y1="28" x2="28" y2="28" stroke="#00BCD4" stroke-width="2.5" opacity="0.9"/>
+    <line x1="8" y1="38" x2="24" y2="38" stroke="#FFFFFF" stroke-width="2.5" opacity="0.7"/>
+    <line x1="6" y1="46" x2="26" y2="46" stroke="#00BCD4" stroke-width="2.5" opacity="0.9"/>
     
-    <!-- 六个端点球 - 精确对称位置 -->
-    <g fill="url(#tealBlue)">
-      <circle cx="0" cy="-98" r="14"/>
-      <circle cx="85" cy="-49" r="14"/>
-      <circle cx="85" cy="49" r="14"/>
-      <circle cx="0" cy="98" r="14"/>
-      <circle cx="-85" cy="49" r="14"/>
-      <circle cx="-85" cy="-49" r="14"/>
-    </g>
-    
-    <!-- 端点高光 - 统一位置 -->
-    <g fill="#fff" opacity="0.35">
-      <circle cx="-4" cy="-102" r="5"/>
-      <circle cx="81" cy="-53" r="5"/>
-      <circle cx="81" cy="45" r="5"/>
-      <circle cx="-4" cy="94" r="5"/>
-      <circle cx="-89" cy="45" r="5"/>
-      <circle cx="-89" cy="-53" r="5"/>
-    </g>
+    <!-- Decorative molecules -->
+    <circle cx="4" cy="4" r="3" fill="#FFFFFF"/>
+    <circle cx="28" cy="4" r="3" fill="#00BCD4"/>
+    <circle cx="4" cy="52" r="3" fill="#FFFFFF"/>
+    <circle cx="28" cy="52" r="3" fill="#00BCD4"/>
   </g>
+  
+  <!-- Gradients -->
+  <defs>
+    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#006B7D;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#1A237E;stop-opacity:1" />
+    </linearGradient>
+  </defs>
 </svg>

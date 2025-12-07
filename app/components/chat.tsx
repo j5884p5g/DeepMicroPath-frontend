@@ -495,6 +495,39 @@ function useScrollToBottom(
   };
 }
 
+// Helper functions for medical mode display
+function getModeDisplayName(model: string): string {
+  const modeMap: Record<string, string> = {
+    "deepmicropath-chat": "🩺 Clinical Chat",
+    "deepmicropath-auto": "🔄 Auto Diagnosis",
+    "deepmicropath-deepresearch": "📊 Research Analysis",
+    "deepmicropath-microbiology-report": "🧬 Microbiology Report",
+  };
+  return modeMap[model] || model;
+}
+
+function getModeTitle(model: string): string {
+  const modeInfo: Record<string, string> = {
+    "deepmicropath-chat": "🩺 Clinical Chat - Quick medical Q&A consultations",
+    "deepmicropath-auto":
+      "🔄 Auto Diagnosis - Intelligent diagnostic pathway selection",
+    "deepmicropath-deepresearch":
+      "📊 Research Analysis - Literature review with citations",
+    "deepmicropath-microbiology-report":
+      "🧬 Microbiology Report - Comprehensive microbiome analysis",
+  };
+  return modeInfo[model] || model;
+}
+
+// Get mode-specific CSS class for styling
+function getModeClass(model: string): string {
+  if (model.includes("chat")) return "mode-clinical";
+  if (model.includes("auto")) return "mode-auto";
+  if (model.includes("deepresearch")) return "mode-research";
+  if (model.includes("microbiology")) return "mode-microbiology";
+  return "mode-default";
+}
+
 export function ChatActions(props: {
   uploadImage: () => void;
   setAttachImages: (images: string[]) => void;
@@ -679,7 +712,7 @@ export function ChatActions(props: {
 
         <ChatAction
           onClick={() => setShowModelSelector(true)}
-          text={currentModelName}
+          text={getModeDisplayName(currentModel)}
           icon={<RobotIcon />}
         />
 
@@ -687,11 +720,7 @@ export function ChatActions(props: {
           <Selector
             defaultSelectedValue={`${currentModel}@${currentProviderName}`}
             items={models.map((m) => ({
-              title: `${m.displayName}${
-                m?.provider?.providerName
-                  ? " (" + m?.provider?.providerName + ")"
-                  : ""
-              }`,
+              title: getModeTitle(m.name),
               value: `${m.name}@${m?.provider?.providerName}`,
             }))}
             onClose={() => setShowModelSelector(false)}
@@ -704,16 +733,7 @@ export function ChatActions(props: {
                   providerName as ServiceProvider;
                 session.mask.syncGlobalConfig = false;
               });
-              if (providerName == "ByteDance") {
-                const selectedModel = models.find(
-                  (m) =>
-                    m.name == model &&
-                    m?.provider?.providerName == providerName,
-                );
-                showToast(selectedModel?.displayName ?? "");
-              } else {
-                showToast(model);
-              }
+              showToast(getModeDisplayName(model));
             }}
           />
         )}

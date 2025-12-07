@@ -1,6 +1,7 @@
 /**
  * DeepMicroPath API Client
  * Provides integration with DeepMicroPath backend for microbiology inference
+ * Supports both polling and SSE streaming for agent responses
  */
 
 import { ChatOptions, LLMApi, LLMModel, LLMUsage, SpeechOptions } from "../api";
@@ -9,6 +10,30 @@ import { getClientConfig } from "@/app/config/client";
 export interface DeepMicroPathConfig {
   baseUrl: string;
   apiKey?: string;
+}
+
+// Agent event types for SSE streaming
+export interface AgentEvent {
+  type: "thinking" | "tool_call" | "tool_result" | "content" | "done" | "error";
+  data: any;
+  timestamp?: string;
+}
+
+export interface AgentThinkingEvent {
+  step: number;
+  thought: string;
+}
+
+export interface AgentToolCallEvent {
+  id: string;
+  name: string;
+  arguments: Record<string, any>;
+}
+
+export interface AgentToolResultEvent {
+  id: string;
+  result: string;
+  success: boolean;
 }
 
 export interface InferenceRequest {
@@ -62,6 +87,8 @@ export class DeepMicroPathApi implements LLMApi {
   private apiKey?: string;
   private pollingInterval: number = 2000; // 2 seconds
   private maxPollAttempts: number = 300; // 10 minutes max
+  private maxRetries: number = 3; // Maximum retry attempts for failed requests
+  private retryDelay: number = 1000; // Initial delay between retries (ms)
 
   constructor() {
     const config = getClientConfig();
@@ -71,6 +98,100 @@ export class DeepMicroPathApi implements LLMApi {
     this.apiKey = process.env.NEXT_PUBLIC_DEEPMICROPATH_API_KEY;
 
     console.log("[DeepMicroPath] Initialized with baseUrl:", this.baseUrl);
+  }
+
+  /**
+   * Execute a request with automatic retry on transient failures
+   */
+  private async withRetry<T>(
+    operation: () => Promise<T>,
+    operationName: string,
+    maxRetries: number = this.maxRetries,
+  ): Promise<T> {
+    let lastError: Error | null = null;
+
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        return await operation();
+      } catch (error) {
+        lastError = error as Error;
+        const isRetryable = this.isRetryableError(error as Error);
+
+        console.warn(
+          `[DeepMicroPath] ${operationName} failed (attempt ${attempt}/${maxRetries}):`,
+          (error as Error).message,
+        );
+
+        if (!isRetryable || attempt === maxRetries) {
+          throw error;
+        }
+
+        // Exponential backoff
+        const delay = this.retryDelay * Math.pow(2, attempt - 1);
+        console.log(
+          `[DeepMicroPath] Retrying ${operationName} in ${delay}ms...`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+
+    throw lastError;
+  }
+
+  /**
+   * Check if an error is retryable
+   */
+  private isRetryableError(error: Error): boolean {
+    const message = error.message.toLowerCase();
+    // Retry on network errors, timeouts, and 5xx server errors
+    return (
+      message.includes("network") ||
+      message.includes("timeout") ||
+      message.includes("socket hang up") ||
+      message.includes("econnreset") ||
+      message.includes("502") ||
+      message.includes("503") ||
+      message.includes("504") ||
+      message.includes("429") // Rate limiting
+    );
+  }
+
+  /**
+   * Format error message for user display
+   */
+  private formatErrorMessage(error: Error, context: string): string {
+    const message = error.message;
+
+    // Backend connection issues
+    if (
+      message.includes("All connection attempts failed") ||
+      message.includes("ECONNREFUSED")
+    ) {
+      return `❌ Cannot connect to inference service. Please ensure the backend (SGLang/Ollama) is running.\n\nContext: ${context}`;
+    }
+
+    // Network issues
+    if (message.includes("socket hang up") || message.includes("ECONNRESET")) {
+      return `❌ Connection lost unexpectedly. The server may have timed out or crashed.\n\nContext: ${context}`;
+    }
+
+    // Timeout
+    if (message.includes("timeout")) {
+      return `❌ Request timed out. The operation took too long to complete.\n\nContext: ${context}`;
+    }
+
+    // Server errors
+    if (message.includes("500") || message.includes("Internal Server Error")) {
+      return `❌ Server error. Please check the backend logs for details.\n\nContext: ${context}`;
+    }
+
+    // Rate limiting
+    if (message.includes("429")) {
+      return `❌ Too many requests. Please wait a moment and try again.\n\nContext: ${context}`;
+    }
+
+    // Generic error
+    return `❌ Error: ${message}\n\nContext: ${context}`;
   }
 
   /**
@@ -258,6 +379,7 @@ export class DeepMicroPathApi implements LLMApi {
   /**
    * Direct inference using main API job submission endpoint
    * Submits job to /api/v1/inference/submit and polls for completion
+   * Includes automatic retry for transient failures
    */
   async submitInferenceSync(
     question: string,
@@ -271,20 +393,22 @@ export class DeepMicroPathApi implements LLMApi {
       files: files.length,
     });
 
-    // Upload files first and get filenames
+    // Upload files first and get filenames (with retry)
     let inputFiles: string[] = [];
     if (files.length > 0) {
-      try {
-        console.log("[DeepMicroPath] Uploading files...");
-        inputFiles = await this.uploadFilesFromBase64(files);
-        console.log("[DeepMicroPath] Files uploaded:", inputFiles);
-      } catch (error) {
-        console.error("[DeepMicroPath] File upload failed:", error);
-        throw new Error(`File upload failed: ${(error as Error).message}`);
-      }
+      inputFiles = await this.withRetry(
+        async () => {
+          console.log("[DeepMicroPath] Uploading files...");
+          const urls = await this.uploadFilesFromBase64(files);
+          console.log("[DeepMicroPath] Files uploaded:", urls);
+          return urls;
+        },
+        "File upload",
+        2,
+      );
     }
 
-    // Submit job
+    // Submit job with retry
     const submitBody = {
       question,
       mode,
@@ -641,9 +765,194 @@ export class DeepMicroPathApi implements LLMApi {
   }
 
   /**
+   * Chat with SSE streaming support for real-time agent updates
+   * Uses OpenAI-compatible chat completions endpoint with streaming
+   */
+  private async chatWithStreaming(options: ChatOptions): Promise<void> {
+    const messages = options.messages;
+    const modelName = options.config.model;
+
+    // Determine mode from model name
+    let mode = "chat";
+    if (modelName.includes("microbiology")) {
+      mode = "microbiology";
+    } else if (modelName.includes("deepresearch")) {
+      mode = "deepresearch";
+    } else if (modelName.includes("auto")) {
+      mode = "auto";
+    }
+
+    console.log(`[DeepMicroPath] Streaming chat - Mode: ${mode}`);
+
+    // Build OpenAI-compatible request
+    const requestBody = {
+      model: modelName,
+      messages: messages.map((m) => ({
+        role: m.role,
+        content:
+          typeof m.content === "string"
+            ? m.content
+            : m.content
+                .filter((c) => c.type === "text")
+                .map((c) => c.text)
+                .join("\n"),
+      })),
+      stream: true,
+      mode: mode,
+      temperature: options.config.temperature || 0.7,
+      top_p: options.config.top_p || 0.95,
+      max_tokens: (options.config as any).max_tokens || 8000,
+      presence_penalty: options.config.presence_penalty || 1.1,
+    };
+
+    try {
+      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: this.getHeaders(),
+        body: JSON.stringify(requestBody),
+      });
+
+      if (!response.ok) {
+        let errorMessage = response.statusText;
+        try {
+          const errorData = await response.json();
+          errorMessage = errorData.error || JSON.stringify(errorData);
+        } catch {}
+        throw new Error(`Chat failed (${response.status}): ${errorMessage}`);
+      }
+
+      // Process SSE stream
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      let fullContent = "";
+      let buffer = "";
+
+      if (!reader) {
+        throw new Error("No response body");
+      }
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            const data = line.slice(6);
+            if (data === "[DONE]") {
+              continue;
+            }
+
+            try {
+              const json = JSON.parse(data);
+
+              // Handle different event types
+              if (json.choices && json.choices[0]) {
+                const choice = json.choices[0];
+
+                // Handle agent events
+                if (choice.agent_event) {
+                  const event = choice.agent_event as AgentEvent;
+                  this.handleAgentEvent(event, options);
+                }
+
+                // Handle content delta
+                if (choice.delta?.content) {
+                  fullContent += choice.delta.content;
+                  if (options.onUpdate) {
+                    options.onUpdate(fullContent, choice.delta.content);
+                  }
+                }
+
+                // Handle finish
+                if (choice.finish_reason === "stop") {
+                  options.onFinish(fullContent, new Response());
+                  return;
+                }
+              }
+            } catch (e) {
+              console.warn("[DeepMicroPath] Failed to parse SSE data:", data);
+            }
+          }
+        }
+      }
+
+      // If we get here without a finish_reason, still finish
+      options.onFinish(fullContent, new Response());
+    } catch (error) {
+      console.error("[DeepMicroPath] Streaming chat error:", error);
+      const errorMessage = this.formatErrorMessage(
+        error as Error,
+        "Streaming chat request",
+      );
+      if (options.onError) {
+        options.onError(new Error(errorMessage));
+      } else {
+        options.onFinish(errorMessage, new Response());
+      }
+    }
+  }
+
+  /**
+   * Handle agent events during streaming
+   */
+  private handleAgentEvent(event: AgentEvent, options: ChatOptions): void {
+    switch (event.type) {
+      case "thinking":
+        const thinking = event.data as AgentThinkingEvent;
+        console.log(`[Agent] Step ${thinking.step}: ${thinking.thought}`);
+        // Update with thinking indicator
+        if (options.onUpdate) {
+          options.onUpdate(`🧠 Thinking: ${thinking.thought}`, "");
+        }
+        break;
+
+      case "tool_call":
+        const toolCall = event.data as AgentToolCallEvent;
+        console.log(`[Agent] Tool call: ${toolCall.name}`, toolCall.arguments);
+        // Notify tool call started
+        if (options.onBeforeTool) {
+          options.onBeforeTool({
+            id: toolCall.id,
+            type: "function",
+            function: {
+              name: toolCall.name,
+              arguments: JSON.stringify(toolCall.arguments),
+            },
+          });
+        }
+        break;
+
+      case "tool_result":
+        const toolResult = event.data as AgentToolResultEvent;
+        console.log(
+          `[Agent] Tool result: ${toolResult.id}`,
+          toolResult.success,
+        );
+        // Notify tool call completed
+        if (options.onAfterTool) {
+          options.onAfterTool({
+            id: toolResult.id,
+            type: "function",
+            content: toolResult.result,
+            isError: !toolResult.success,
+          });
+        }
+        break;
+
+      case "error":
+        console.error("[Agent] Error:", event.data);
+        break;
+    }
+  }
+
+  /**
    * Main chat method - implements LLMApi interface
-   * - Microbiology Report: uses Agent API (with tools)
-   * - Other modes: uses Inference API (standard jobs)
+   * - Uses SSE streaming for real-time updates when available
+   * - Falls back to polling for non-streaming mode
    */
   async chat(options: ChatOptions): Promise<void> {
     const messages = options.messages;
@@ -662,6 +971,7 @@ export class DeepMicroPathApi implements LLMApi {
     }
 
     const modelName = options.config.model;
+    const useStreaming = options.config.stream !== false;
 
     // Determine mode and API
     let mode = "chat";
@@ -678,7 +988,23 @@ export class DeepMicroPathApi implements LLMApi {
       mode = "chat";
     }
 
-    console.log(`[DeepMicroPath] Mode: ${mode}, UseAgentAPI: ${useAgentApi}`);
+    console.log(
+      `[DeepMicroPath] Mode: ${mode}, UseAgentAPI: ${useAgentApi}, Streaming: ${useStreaming}`,
+    );
+
+    // Try streaming first for better UX
+    if (useStreaming) {
+      try {
+        await this.chatWithStreaming(options);
+        return;
+      } catch (error) {
+        console.warn(
+          "[DeepMicroPath] Streaming failed, falling back to polling:",
+          error,
+        );
+        // Fall through to polling mode
+      }
+    }
 
     // Handle attached files - convert to Base64 format
     const files: Array<{ name: string; content: string }> = [];
