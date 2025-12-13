@@ -1,5 +1,5 @@
 import { SubmitKey } from "../store/config";
-import { PartialLocaleType } from "../locales/index";
+import { PartialLocaleType } from "./index";
 import { getClientConfig } from "../config/client";
 import { SAAS_CHAT_UTM_URL } from "@/app/constant";
 const isApp = !!getClientConfig()?.isApp;
